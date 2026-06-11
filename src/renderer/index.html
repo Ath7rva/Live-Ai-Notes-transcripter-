@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';">
+<title>Interview Practice HUD</title>
+<style>
+:root {
+  --bg: rgba(0, 0, 0, 0.97);
+  --surface: rgba(7, 7, 7, 0.99);
+  --surface2: rgba(16, 16, 16, 0.99);
+  --border: rgba(255, 255, 255, 0.18);
+  --border2: rgba(255, 255, 255, 0.42);
+  --accent: #ffffff;
+  --accent2: #d6d6d6;
+  --text: #f4f4f4;
+  --muted: #a3a3a3;
+  --danger: #ff5f5f;
+  --mono: 'Cascadia Mono', 'Consolas', monospace;
+  --sans: 'Segoe UI', Arial, sans-serif;
+}
+* { margin:0; padding:0; box-sizing:border-box; user-select:none; }
+html, body { width:100%; height:100%; overflow:hidden; background:#000; }
+
+body {
+  font-family: var(--sans);
+  color: var(--text);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+/* Scanline overlay */
+body::after {
+  content:'';
+  position:fixed; inset:0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,0.04) 3px, rgba(0,0,0,0.04) 4px);
+  pointer-events:none; z-index:9999; border-radius:12px;
+}
+
+.app-shell {
+  display:grid;
+  grid-template-rows: 38px 1fr;
+  grid-template-columns: 1fr 340px;
+  width:100%; height:100%;
+  background: var(--bg);
+  border-radius:12px;
+  border: 1px solid var(--border);
+  overflow:hidden;
+}
+
+/* ── TITLEBAR ── */
+.titlebar {
+  grid-column: 1 / -1;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display:flex; align-items:center;
+  padding: 0 12px;
+  gap:10px;
+  -webkit-app-region: drag;
+  cursor:default;
+}
+.titlebar * { -webkit-app-region: no-drag; }
+
+.logo {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  letter-spacing: 3px;
+  font-weight:600;
+}
+.sep { width:1px; height:16px; background:var(--border); }
+.status-dot { width:6px; height:6px; border-radius:50%; background:var(--muted); flex-shrink:0; }
+.status-dot.live { background:var(--accent2); box-shadow: 0 0 6px var(--accent2); animation:pulse 1.4s infinite; }
+.status-dot.thinking { background:var(--accent); box-shadow: 0 0 6px var(--accent); animation:pulse 0.6s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+.status-text { font-family:var(--mono); font-size:10px; color:var(--muted); letter-spacing:1px; }
+
+.titlebar-right { margin-left:auto; display:flex; align-items:center; gap:6px; }
+
+.tb-btn {
+  font-family:var(--mono); font-size:10px; letter-spacing:1px;
+  background:transparent; border:1px solid var(--border); color:var(--muted);
+  padding:3px 8px; border-radius:4px; cursor:pointer; transition:all 0.15s;
+}
+.tb-btn:hover { border-color:var(--accent); color:var(--accent); }
+.tb-btn.active { border-color:var(--accent2); color:var(--accent2); background:rgba(255,255,255,0.08); }
+.tb-btn.red:hover { border-color:var(--danger); color:var(--danger); }
+
+.win-btn { width:12px; height:12px; border-radius:50%; border:none; cursor:pointer; }
+.win-close { background:#ff5f56; }
+.win-min   { background:#ffbd2e; }
+.win-close:hover { background:#ff3b30; }
+.win-min:hover   { background:#e6a800; }
+
+/* ── PANELS ── */
+.left-panel, .right-panel {
+  display:flex; flex-direction:column; overflow:hidden;
+}
+.left-panel {
+  grid-column:2;
+  grid-row:2;
+  background:var(--surface);
+}
+.right-panel {
+  grid-column:1;
+  grid-row:2;
+  background:var(--surface);
+  border-right:1px solid var(--border);
+}
+
+.panel-head {
+  padding:10px 14px;
+  border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:8px;
+  flex-shrink:0;
+}
+.panel-label { font-family:var(--mono); font-size:9px; letter-spacing:2px; color:var(--muted); text-transform:uppercase; }
+.badge { font-family:var(--mono); font-size:9px; padding:2px 7px; border-radius:3px; margin-left:auto; }
+.badge.idle { background:rgba(106,106,154,0.15); color:var(--muted); border:1px solid var(--border); }
+.badge.rec  { background:rgba(255,95,95,0.15); color:var(--danger); border:1px solid rgba(255,95,95,0.3); animation:pulse 1s infinite; }
+.badge.ok   { background:rgba(255,255,255,0.1); color:var(--accent2); border:1px solid rgba(255,255,255,0.25); }
+
+/* ── WAVEFORM ── */
+.waveform { display:flex; align-items:center; gap:2px; height:16px; }
+.wb { width:2px; border-radius:1px; background:var(--accent2); animation:wave 0.7s ease-in-out infinite; }
+.wb:nth-child(1){height:5px;animation-delay:0s}
+.wb:nth-child(2){height:12px;animation-delay:.08s}
+.wb:nth-child(3){height:8px;animation-delay:.16s}
+.wb:nth-child(4){height:15px;animation-delay:.24s}
+.wb:nth-child(5){height:6px;animation-delay:.32s}
+.wb:nth-child(6){height:13px;animation-delay:.4s}
+.wb:nth-child(7){height:4px;animation-delay:.48s}
+@keyframes wave { 0%,100%{transform:scaleY(0.3)} 50%{transform:scaleY(1)} }
+.waveform.off .wb { animation:none; transform:scaleY(0.3); opacity:0.3; }
+
+/* ── SCROLL AREAS ── */
+.scroll-area {
+  flex:1; overflow-y:auto; padding:12px;
+  display:flex; flex-direction:column; gap:8px;
+}
+.scroll-area::-webkit-scrollbar { width:3px; }
+.scroll-area::-webkit-scrollbar-thumb { background:var(--border2); border-radius:2px; }
+
+/* ── TRANSCRIPT ── */
+.t-line { display:flex; gap:8px; align-items:flex-start; animation:fadein 0.25s ease; }
+@keyframes fadein { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
+.t-tag {
+  font-family:var(--mono); font-size:9px; padding:2px 5px; border-radius:3px;
+  flex-shrink:0; margin-top:1px; letter-spacing:1px;
+}
+.t-tag.iv { background:rgba(255,255,255,0.1); color:var(--accent); border:1px solid rgba(255,255,255,0.28); }
+.t-tag.me { background:rgba(255,255,255,0.06); color:var(--accent2); border:1px solid rgba(255,255,255,0.18); }
+.t-tag.sys { background:rgba(106,106,154,0.12); color:var(--muted); border:1px solid var(--border); }
+.t-text { font-size:12px; line-height:1.6; color:var(--text); flex:1; user-select:text; }
+.t-text.interim { opacity:0.6; border-left:2px solid var(--accent); padding-left:6px; }
+.caret { display:inline-block; width:2px; height:12px; background:var(--accent); vertical-align:middle; margin-left:1px; animation:blink 1s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+/* ── INPUT BAR ── */
+.input-bar {
+  padding:10px 12px;
+  border-top:1px solid var(--border);
+  display:flex; gap:8px; align-items:center; flex-shrink:0;
+}
+.mic-ring {
+  width:32px; height:32px; border-radius:50%;
+  border:1px solid var(--border2); background:transparent;
+  display:flex; align-items:center; justify-content:center;
+  cursor:pointer; transition:all 0.2s; color:var(--muted); font-size:14px;
+  flex-shrink:0;
+}
+.mic-ring:hover { border-color:var(--accent2); color:var(--accent2); }
+.mic-ring.on { border-color:var(--accent2); color:var(--accent2); background:rgba(255,255,255,0.1); box-shadow:0 0 10px rgba(255,255,255,0.15); }
+
+.q-input {
+  flex:1; background:var(--surface2); border:1px solid var(--border);
+  border-radius:6px; padding:7px 10px; color:var(--text);
+  font-family:var(--sans); font-size:12px; outline:none;
+  transition:border-color 0.2s; user-select:text;
+}
+.q-input:focus { border-color:var(--accent); }
+.q-input::placeholder { color:var(--muted); }
+
+.ask-btn {
+  background:var(--accent); border:none; border-radius:6px;
+  padding:7px 12px; color:#000; font-family:var(--mono); font-size:10px;
+  letter-spacing:1px; cursor:pointer; transition:opacity 0.2s; flex-shrink:0;
+}
+.ask-btn:hover { opacity:0.8; }
+.ask-btn:disabled { opacity:0.35; cursor:not-allowed; }
+
+/* ── AI ANSWER BLOCKS ── */
+.ans-block {
+  background:var(--surface2); border:1px solid var(--border);
+  border-radius:8px; padding:11px; animation:fadein 0.3s ease;
+}
+.ans-block.streaming { border-color:rgba(255,255,255,0.5); }
+.ans-meta { display:flex; align-items:center; gap:6px; margin-bottom:7px; }
+.ans-icon { font-size:11px; }
+.ans-lbl { font-family:var(--mono); font-size:9px; color:var(--accent); letter-spacing:1px; }
+.ans-time { font-family:var(--mono); font-size:9px; color:var(--muted); margin-left:auto; }
+.ans-q { font-size:11px; color:var(--muted); font-style:italic; margin-bottom:7px; border-left:2px solid var(--border2); padding-left:7px; line-height:1.5; }
+.ans-text { font-size:12px; line-height:1.75; color:var(--text); white-space:pre-wrap; user-select:text; }
+.ans-tags { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+.ans-chip {
+  font-family:var(--mono); font-size:9px; letter-spacing:1px;
+  border:1px solid var(--border); color:var(--muted);
+  border-radius:999px; padding:3px 8px; background:rgba(255,255,255,0.04);
+}
+.ans-chip.strong { color:var(--accent2); border-color:rgba(255,255,255,0.25); }
+.copy-btn {
+  margin-top:9px; font-family:var(--mono); font-size:9px; letter-spacing:1px;
+  color:var(--muted); background:none; border:1px solid var(--border);
+  border-radius:3px; padding:3px 8px; cursor:pointer; transition:all 0.2s;
+}
+.copy-btn:hover { color:var(--accent); border-color:var(--accent); }
+
+/* ── SCREEN SECTION ── */
+.screen-section {
+  border-top:1px solid var(--border);
+  padding:10px 12px; flex-shrink:0;
+}
+.screen-head { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
+.screen-lbl { font-family:var(--mono); font-size:9px; color:var(--muted); letter-spacing:2px; }
+.screen-preview {
+  background:var(--surface2); border:1px solid var(--border); border-radius:6px;
+  height:80px; display:flex; align-items:center; justify-content:center;
+  cursor:pointer; overflow:hidden; position:relative; transition:border-color 0.2s;
+}
+.screen-preview:hover { border-color:var(--accent); }
+.screen-preview img { width:100%; height:100%; object-fit:cover; opacity:0.85; }
+.screen-ph { font-family:var(--mono); font-size:9px; color:var(--muted); text-align:center; line-height:1.8; letter-spacing:1px; }
+.scan-btn {
+  width:100%; margin-top:7px; font-family:var(--mono); font-size:10px;
+  letter-spacing:1px; background:rgba(255,255,255,0.08);
+  border:1px solid rgba(255,255,255,0.3); color:var(--accent);
+  padding:7px; border-radius:6px; cursor:pointer; transition:all 0.2s;
+}
+.scan-btn:hover { background:rgba(255,255,255,0.16); }
+.scan-btn:disabled { opacity:0.35; cursor:not-allowed; }
+
+/* ── SLIDERS ── */
+.ctrl-row { padding:8px 12px; border-top:1px solid var(--border); display:flex; align-items:center; gap:10px; flex-shrink:0; }
+.ctrl-lbl { font-family:var(--mono); font-size:9px; color:var(--muted); letter-spacing:1px; white-space:nowrap; }
+.ctrl-val { font-family:var(--mono); font-size:10px; color:var(--accent); min-width:32px; text-align:right; }
+input[type=range] { flex:1; -webkit-appearance:none; height:2px; background:var(--border2); border-radius:1px; outline:none; cursor:pointer; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:11px; height:11px; border-radius:50%; background:var(--accent); cursor:pointer; }
+
+/* ── EMPTY STATES ── */
+.empty { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:32px 16px; color:var(--muted); gap:10px; flex:1; }
+.empty-icon { font-size:24px; opacity:0.35; }
+.empty-txt { font-family:var(--mono); font-size:10px; letter-spacing:1px; line-height:2; text-align:center; }
+
+/* ── TOAST ── */
+#toast {
+  position:fixed; bottom:14px; left:50%; transform:translateX(-50%) translateY(50px);
+  background:var(--surface2); border:1px solid var(--border2); border-radius:6px;
+  padding:6px 14px; font-family:var(--mono); font-size:10px; color:var(--accent2);
+  letter-spacing:1px; transition:transform 0.25s; z-index:99999; pointer-events:none;
+}
+#toast.show { transform:translateX(-50%) translateY(0); }
+
+/* ── CONTEXT MODAL ── */
+.modal-overlay {
+  display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7);
+  align-items:center; justify-content:center; z-index:9998;
+}
+.modal-overlay.open { display:flex; }
+.modal {
+  background:var(--surface); border:1px solid var(--border2); border-radius:10px;
+  padding:20px; width:420px; max-height:90vh; overflow-y:auto;
+  display:flex; flex-direction:column; gap:12px;
+}
+.modal-title { font-family:var(--mono); font-size:11px; color:var(--accent); letter-spacing:2px; }
+.modal-desc { font-size:12px; color:var(--muted); line-height:1.6; }
+.modal textarea, .modal input, .modal select {
+  background:var(--surface2); border:1px solid var(--border); border-radius:6px;
+  padding:10px; color:var(--text); font-family:var(--sans); font-size:12px;
+  outline:none; user-select:text;
+}
+.modal textarea { resize:vertical; min-height:100px; }
+.modal textarea:focus, .modal input:focus, .modal select:focus { border-color:var(--accent); }
+.field-label { font-family:var(--mono); font-size:9px; color:var(--muted); letter-spacing:1px; }
+.modal-btns { display:flex; gap:8px; justify-content:flex-end; }
+.modal-btns button {
+  font-family:var(--mono); font-size:10px; letter-spacing:1px;
+  padding:6px 14px; border-radius:5px; cursor:pointer; transition:all 0.2s;
+}
+.btn-cancel { background:transparent; border:1px solid var(--border); color:var(--muted); }
+.btn-save   { background:var(--accent); border:none; color:#000; }
+.btn-danger {
+  background:transparent;
+  border:1px solid var(--danger);
+  color:var(--danger);
+  padding:6px 14px;
+  border-radius:5px;
+  cursor:pointer;
+  font-family:var(--mono);
+  font-size:10px;
+  letter-spacing:1px;
+}
+.resume-actions { display:flex; gap:8px; align-items:center; }
+.resume-status { font-size:11px; color:var(--muted); line-height:1.5; }
+.btn-cancel:hover { border-color:var(--muted); }
+.btn-save:hover { opacity:0.8; }
+
+/* ── RESIZE HANDLE ── */
+.resize-handle {
+  position:fixed; bottom:0; right:0;
+  width:16px; height:16px; cursor:se-resize; opacity:0.3;
+  background: linear-gradient(135deg, transparent 50%, var(--muted) 50%);
+}
+</style>
+</head>
+<body>
+
+<div class="app-shell" id="shell">
+
+  <!-- TITLEBAR -->
+  <div class="titlebar" id="titlebar">
+    <button class="win-btn win-close" onclick="window.electronAPI.closeApp()" title="Quit"></button>
+    <button class="win-btn win-min"   onclick="window.electronAPI.minimizeApp()" title="Minimize"></button>
+    <div class="sep"></div>
+    <span class="logo">INTERVIEW//PRACTICE</span>
+    <div class="status-dot" id="s-dot"></div>
+    <span class="status-text" id="s-txt">READY</span>
+
+    <div class="titlebar-right">
+      <button class="tb-btn" onclick="openContext()">SETTINGS</button>
+      <button class="tb-btn" onclick="clearAll()">CLEAR</button>
+      <button class="tb-btn red" onclick="window.electronAPI.closeApp()">QUIT</button>
+    </div>
+  </div>
+
+  <!-- LEFT: TRANSCRIPT -->
+  <div class="left-panel">
+    <div class="panel-head">
+      <span class="panel-label">SYSTEM AUDIO TRANSCRIPT</span>
+      <div class="waveform off" id="wf">
+        <div class="wb"></div><div class="wb"></div><div class="wb"></div>
+        <div class="wb"></div><div class="wb"></div><div class="wb"></div><div class="wb"></div>
+      </div>
+      <span class="badge idle" id="rec-badge">IDLE</span>
+    </div>
+
+    <div class="scroll-area" id="transcript-area">
+      <div class="empty">
+        <div class="empty-icon">◎</div>
+        <div class="empty-txt">PRESS AUDIO OR TYPE A QUESTION<br>CTRL+SHIFT+M: AUDIO ON/OFF<br>CTRL+SHIFT+ENTER: SEND CURRENT SPEECH<br>CTRL+SHIFT+A: SCREEN REVIEW</div>
+      </div>
+    </div>
+
+    <div class="input-bar">
+      <button class="mic-ring" id="mic-btn" onclick="toggleMic()" title="System audio transcription (Ctrl+Shift+M). Send current speech: Ctrl+Shift+Enter">AUDIO</button>
+      <input class="q-input" id="q-input" placeholder="System speech appears here, or type a question" onkeydown="if(event.key==='Enter')sendQ()"/>
+      <button class="ask-btn" id="ask-btn" onclick="sendQ()">ASK AI</button>
+    </div>
+  </div>
+
+  <!-- RIGHT: AI ANSWERS + SCREEN -->
+  <div class="right-panel">
+    <div class="panel-head">
+      <span class="panel-label">AI ANSWERS / NATURAL STYLE</span>
+      <span class="badge idle" id="ai-badge">STANDBY</span>
+    </div>
+
+    <div class="scroll-area" id="answer-area">
+      <div class="empty">
+        <div class="empty-icon">◈</div>
+        <div class="empty-txt">COACHING ANSWERS APPEAR HERE<br>USE FOR PRACTICE AND REVIEW</div>
+      </div>
+    </div>
+
+    <!-- SCREEN ANALYZER -->
+    <div class="screen-section">
+      <div class="screen-head">
+        <span class="screen-lbl">PRACTICE SCREEN REVIEW</span>
+        <div class="status-dot" id="sc-dot" style="margin-left:auto"></div>
+      </div>
+      <div class="screen-preview" id="scr-preview" onclick="captureScreen()">
+        <div class="screen-ph" id="scr-ph">CLICK TO CAPTURE SCREEN<br>THEN PRESS SCAN BELOW</div>
+        <img id="scr-img" style="display:none"/>
+      </div>
+      <button class="scan-btn" id="scan-btn" onclick="analyzeScreen()">REVIEW PRACTICE SCREEN</button>
+    </div>
+
+    <!-- FONT SIZE -->
+    <div class="ctrl-row">
+      <span class="ctrl-lbl">FONT SZ</span>
+      <input type="range" min="10" max="18" value="12" step="1" id="fs-slider" oninput="setFontSize(this.value)"/>
+      <span class="ctrl-val" id="fs-val">12px</span>
+    </div>
+  </div>
+</div>
+
+<!-- RESIZE HANDLE -->
+<div class="resize-handle" id="resize-h"></div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<!-- CONTEXT MODAL -->
+<div class="modal-overlay" id="ctx-modal">
+  <div class="modal">
+    <div class="modal-title">SETTINGS</div>
+    <div class="modal-desc">Speech transcription runs locally with Whisper. In Local mode, answers run through Ollama on this PC. In Auto or Groq mode, the question and selected profile context may be sent to your saved cloud provider keys. Resume, interview notes, and profile data are encrypted with Windows protected storage.</div>
+    <label class="field-label" for="ai-provider-input">TEXT AI PROVIDER</label>
+    <select id="ai-provider-input" onchange="updateProviderFields()">
+      <option value="auto">Auto Fast Router</option>
+      <option value="local">Private Local Ollama</option>
+      <option value="groq">Groq Fast Cloud</option>
+    </select>
+    <div class="resume-status">Auto tries Groq first, skips it during rate limits, then uses OpenRouter model rotation, then Gemini, then local Ollama. Local mode keeps answer generation on this PC.</div>
+    <label class="field-label" for="groq-api-key-input">GROQ API KEY</label>
+    <input id="groq-api-key-input" type="password" placeholder="gsk_... (leave blank to keep saved key)">
+    <button class="btn-cancel" type="button" id="clear-groq-key-btn" onclick="clearGroqKey()" style="display:none">FORGET SAVED GROQ KEY</button>
+    <label class="field-label" for="groq-model-input">GROQ TEXT MODEL</label>
+    <input id="groq-model-input" type="text" value="llama-3.3-70b-versatile">
+    <label class="field-label" for="openrouter-api-key-input">OPENROUTER API KEY</label>
+    <input id="openrouter-api-key-input" type="password" placeholder="sk-or-v1-... (leave blank to keep saved key)">
+    <button class="btn-cancel" type="button" id="clear-openrouter-key-btn" onclick="clearOpenRouterKey()" style="display:none">FORGET SAVED OPENROUTER KEY</button>
+    <label class="field-label" for="openrouter-models-input">OPENROUTER MODEL ROTATION</label>
+    <textarea id="openrouter-models-input" placeholder="One model ID per line. Auto mode tries these before Gemini/local."></textarea>
+    <label class="field-label" for="gemini-api-key-input">GEMINI BACKUP API KEY</label>
+    <input id="gemini-api-key-input" type="password" placeholder="Google AI Studio key (leave blank to keep saved key)">
+    <button class="btn-cancel" type="button" id="clear-gemini-key-btn" onclick="clearGeminiKey()" style="display:none">FORGET SAVED GEMINI KEY</button>
+    <label class="field-label" for="gemini-model-input">GEMINI BACKUP MODEL</label>
+    <input id="gemini-model-input" type="text" value="gemini-2.5-flash">
+    <label class="field-label" for="ollama-url-input">OLLAMA URL</label>
+    <input id="ollama-url-input" type="text" value="http://127.0.0.1:11434" readonly>
+    <label class="field-label" for="ollama-text-model-input">FAST TEXT MODEL</label>
+    <select id="ollama-text-model-input">
+      <option value="gemma3:4b">Gemma 3 4B - better answers, preloaded</option>
+      <option value="gemma3:1b">Gemma 3 1B - fastest local, lower quality</option>
+    </select>
+    <label class="field-label" for="ollama-vision-model-input">SCREEN VISION MODEL</label>
+    <input id="ollama-vision-model-input" type="text" value="gemma3:4b">
+    <div class="field-label" id="ai-provider-status">CHECKING LOCAL AI...</div>
+    <label class="field-label" for="language-input">SPEECH LANGUAGE</label>
+    <select id="language-input">
+      <option value="en-US">English (US)</option>
+      <option value="en-GB">English (UK)</option>
+      <option value="en-IN">English (India)</option>
+      <option value="hi-IN">Hindi (India)</option>
+    </select>
+    <label class="field-label" for="ctx-input">PRACTICE CONTEXT</label>
+    <textarea id="ctx-input" placeholder="Practice goals, technologies, or topics to emphasize."></textarea>
+    <label class="field-label">RESUME</label>
+    <div class="resume-actions">
+      <button class="btn-cancel" type="button" onclick="uploadResume()">UPLOAD PDF / DOCX / TXT</button>
+      <button class="btn-cancel" type="button" id="clear-resume-btn" onclick="clearResume()" style="display:none">REMOVE</button>
+    </div>
+    <div class="resume-status" id="resume-status">No resume loaded</div>
+    <label class="field-label">INTERVIEW NOTES MEMORY</label>
+    <div class="resume-actions">
+      <button class="btn-cancel" type="button" onclick="uploadInterviewNotes()">UPLOAD PDF / DOCX / TXT</button>
+      <button class="btn-cancel" type="button" id="clear-notes-btn" onclick="clearInterviewNotes()" style="display:none">REMOVE</button>
+    </div>
+    <div class="resume-status" id="notes-status">No interview notes loaded</div>
+    <label class="field-label" for="saved-qa-input">SAVED Q&amp;A MEMORY</label>
+    <textarea id="saved-qa-input" placeholder="Q: Tell me about yourself | Introduce yourself | Walk me through your background&#10;A: My name is...&#10;&#10;Q: What is React? | Explain React&#10;A: React is..."></textarea>
+    <div class="resume-status" id="saved-qa-status">No saved questions</div>
+    <label class="field-label" for="about-me-input">ABOUT ME</label>
+    <textarea id="about-me-input" placeholder="Experience, strengths, preferred examples, achievements, communication style."></textarea>
+    <label class="field-label" for="job-info-input">JOB / COMPANY INFO</label>
+    <textarea id="job-info-input" placeholder="Paste the job description or add role and company details."></textarea>
+    <button class="btn-danger" type="button" onclick="clearPrivateData()">DELETE SAVED PERSONAL DATA</button>
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="closeContext()">CANCEL</button>
+      <button class="btn-save"   onclick="saveContext()">SAVE SETTINGS</button>
+    </div>
+  </div>
+</div>
+
+<script src="../shared/project-portfolio.js"></script>
+<script src="renderer.js"></script>
+</body>
+</html>
